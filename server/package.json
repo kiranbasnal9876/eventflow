@@ -1,0 +1,43 @@
+{
+  "name": "eventflow-server",
+  "version": "1.0.0",
+  "description": "EventFlow Backend Microservices Workspace",
+  "type": "module",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "services/*"
+  ],
+  "scripts": {
+    "verify:all": "node scripts/verify-all.js",
+    "verify:infra": "node scripts/verify-db-redis.js",
+    "test:auth": "node scripts/test-auth-api.js",
+    "test:tasks": "node scripts/test-tasks-api.js",
+    "test:chat": "node scripts/test-chat-api.js",
+    "test:chat-realtime": "node scripts/test-chat-realtime.js",
+    "test:consumer-groups": "node scripts/test-consumer-groups.js",
+    "test:dlq": "node scripts/test-dlq.js",
+    "test:multi-consumers": "node scripts/test-multi-service-consumers.js",
+    "test:realtime": "node scripts/test-realtime-sockets.js",
+    "db:migrate": "node database/migrate.js",
+    "db:seed": "node database/seed.js",
+    "kafka:init": "node scripts/init-kafka-topics.js",
+    "kafka:test": "node scripts/test-kafka-pubsub.js",
+    "dev": "npm run dev:all",
+    "start": "npm run start:all",
+    "dev:all": "concurrently -n API,NOTIF,ACT,ANALYT -c cyan,green,yellow,magenta \"npm run dev:api\" \"npm run dev:notification\" \"npm run dev:activity\" \"npm run dev:analytics\"",
+    "start:all": "concurrently -n API,NOTIF,ACT,ANALYT -c cyan,green,yellow,magenta \"npm run start:api\" \"npm run start:notification\" \"npm run start:activity\" \"npm run start:analytics\"",
+    "dev:api": "npm --workspace=eventflow-api-service run dev",
+    "dev:notification": "npm --workspace=eventflow-notification-service run dev",
+    "dev:activity": "npm --workspace=eventflow-activity-service run dev",
+    "dev:analytics": "npm --workspace=eventflow-analytics-service run dev",
+    "start:api": "npm --workspace=eventflow-api-service start",
+    "start:notification": "npm --workspace=eventflow-notification-service start",
+    "start:activity": "npm --workspace=eventflow-activity-service start",
+    "start:analytics": "npm --workspace=eventflow-analytics-service start"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "socket.io-client": "^4.8.1"
+  }
+}

@@ -1,0 +1,334 @@
+================================================================================
+                                  EVENTFLOW
+            Real-Time Event-Driven Task Management & Messaging System
+================================================================================
+
+1. PROJECT OVERVIEW
+--------------------------------------------------------------------------------
+EventFlow is a production-oriented, event-driven task management and team
+communication platform built around independent Node.js microservices, Apache
+Kafka event streaming, PostgreSQL, Redis, Socket.IO, and an Angular + Bootstrap 5
+frontend.
+
+Core Capabilities:
+- User Registration, Login (JWT + Bcrypt), Role-Based Access Control (admin,
+  manager, user), and Environment-Gated Quick Demo Login.
+- Full Task Lifecycle (Create, Read, Filter, Paginate, Update, Status
+  Transitions, Priority Levels, Deadlines, Multi-User Assignment, Delete).
+- Asynchronous Event Processing via Apache Kafka across independent services
+  (Activity audit trail, Analytics projections, Real-Time Notifications).
+- Fault-Tolerant Kafka Consumption with exponential backoff retries and Dead
+  Letter Queue routing (dead-letter-events).
+- Bidirectional Direct Messaging (User <-> Admin / Team Members) and
+  Admin-Managed Group Chat with typing indicators and Redis online presence.
+- Live Dashboard KPI cards, Notification Center + Toasts, and Activity / Kafka
+  Stream inspection without page refreshes.
+
+
+2. TECHNOLOGY STACK
+--------------------------------------------------------------------------------
+Frontend (client/):
+- Angular 22 (Standalone Components, Signals, Reactive Forms, Lazy Routing)
+- TypeScript (~6.0.2)
+- Bootstrap 5.3.3 & Bootstrap Icons 1.11.3
+- Socket.IO Client 4.8.1
+- Vitest 4.0.8 (unit tests)
+
+Backend (server/):
+- Node.js (ES Modules, npm workspaces)
+- Express.js 4.21.2
+- Zod 3.24.1 (input schema validation)
+- JSON Web Tokens (jsonwebtoken 9.0.2) & bcryptjs 2.4.3
+- Socket.IO 4.8.1
+
+Event Streaming:
+- Apache Kafka 3.8.0 (Docker KRaft mode, no ZooKeeper)
+- KafkaJS 2.2.4
+- Kafka UI (provectuslabs/kafka-ui)
+
+Databases & Caching:
+- PostgreSQL 16 (pg 8.13.1)
+- Redis (redis 4.7.0)
+
+Infrastructure & Dev Tooling:
+- Docker & Docker Compose
+- Git
+- Concurrently 9.1.2 & Nodemon 3.1.9
+
+
+3. SYSTEM ARCHITECTURE
+--------------------------------------------------------------------------------
++------------------------------------------------------------------------------+
+|                        ANGULAR CLIENT (Port 4200)                            |
+|       Bootstrap 5 SaaS UI + JWT Interceptor + Socket.IO Client               |
++------------------------------------------------------------------------------+
+         |                                                       ^
+         | REST (HTTP)                                           | WebSocket Push
+         v                                                       | (Tasks, Alerts,
++-----------------------------------+       +----------------------------------+
+|     API SERVICE (Port 5000)       |       | NOTIFICATION SERVICE (Port 5001) |
+| - Auth, Users, Demo Login         |       | - Socket.IO Server (JWT Auth)    |
+| - Task CRUD & Assignments         |       | - Online Presence & Typing       |
+| - Chat DMs & Admin Groups         |       | - Consumes task-events &         |
+| - Produces Domain Events to Kafka |       |   chat-events                    |
++-----------------------------------+       +----------------------------------+
+         |                 |                                     ^
+         | ACID SQL        | Publishes                           | Consumes
+         v                 v                                     |
++----------------+  +----------------------------------------------------------+
+|  POSTGRESQL 16 |  |                APACHE KAFKA BROKER (Port 9092)           |
+| (eventflow_db) |  |  Topics (3 partitions each):                             |
+|                |  |  task-events | user-events | chat-events |               |
+|                |  |  notification-events | activity-events |                 |
+|                |  |  dead-letter-events                                      |
++----------------+  +----------------------------------------------------------+
+         ^                         |                             |
+         | Writes                  | Consumes                    | Consumes
+         |                         v                             v
+         |          +----------------------------+  +--------------------------+
+         +--------- | ACTIVITY SERVICE (5002)    |  | ANALYTICS SERVICE (5003) |
+                    | - Consumes task-events     |  | - Consumes task-events   |
+                    | - Records task_activity    |  |   and user-events        |
+                    |   with eventId dedup       |  | - Updates Redis metrics  |
+                    +----------------------------+  +--------------------------+
+                                                                 |
+                                                                 v
+                                                    +--------------------------+
+                                                    |      REDIS (6379)        |
+                                                    | - Overview Counters Hash |
+                                                    | - 50-Event Timeline List |
+                                                    | - Socket Sessions/Online |
+                                                    +--------------------------+
+
+
+4. PROJECT DIRECTORY STRUCTURE
+--------------------------------------------------------------------------------
+EventFlow/
+|-- .gitignore
+|-- EventFlow-Project-Overview.txt
+|-- infrastructure/
+|   `-- docker/
+|       `-- docker-compose.yml            # Kafka 3.8 KRaft (9092) + Kafka UI (8085)
+|-- client/                               # Angular 22 Frontend Application
+|   |-- angular.json
+|   |-- package.json
+|   `-- src/
+|       |-- environments/                 # Service endpoint configs
+|       `-- app/
+|           |-- core/
+|           |   |-- guards/               # authGuard, guestGuard
+|           |   |-- interceptors/         # authInterceptor (Bearer JWT + 401/403)
+|           |   |-- models/               # auth, task, chat, notification, activity, analytics
+|           |   `-- services/             # AuthService, TaskService, ChatService, etc.
+|           |-- layout/main-layout/       # Fixed sidebar, header bar, dropdowns, outlet
+|           |-- shared/
+|           |   |-- components/           # TaskWorkspace, TaskModal, TaskDetailModal, ToastContainer
+|           |   `-- utils/                # Badge, status, overdue & date helpers
+|           `-- features/
+|               |-- auth/                 # LoginComponent (with Demo Access), RegisterComponent
+|               |-- dashboard/            # Analytics KPIs + Task Workspace + Activity feed
+|               |-- tasks/                # Full-page Task Management
+|               |-- messages/             # Two-pane DM & Admin Group Messenger + Modals
+|               |-- activity/             # PostgreSQL Audit Trail & Redis/Kafka Stream viewer
+|               |-- notifications/        # Notification Center
+|               `-- profile/              # User profile & microservice diagnostics
+`-- server/                               # npm Workspaces Monorepo ("shared", "services/*")
+    |-- .env / .env.example               # DB, Redis, Kafka, Ports, JWT, Demo config
+    |-- index.js                          # Multi-service launcher for all 4 services
+    |-- package.json
+    |-- database/
+    |   |-- migrate.js                    # Transactional SQL migration runner
+    |   |-- seed.js                       # Idempotent Demo Admin/User + sample tasks seeder
+    |   `-- migrations/                   # 001 through 009 SQL migrations
+    |-- shared/                           # @eventflow/shared workspace package
+    |   |-- config/env.js                 # Workspace root .env loader
+    |   |-- db/pool.js                    # pg Pool + withTransaction() ACID helper
+    |   |-- redis/client.js               # Redis client with exponential backoff reconnect
+    |   |-- events/                       # TOPICS, EVENT_TYPES, createDomainEvent()
+    |   `-- kafka/                        # Kafka client, startConsumerGroup(), executeWithRetryAndDlq()
+    |-- services/
+    |   |-- api-service/                  # Port 5000 (Auth, Tasks, Chat REST APIs)
+    |   |-- notification-service/         # Port 5001 (Socket.IO Server + Notification/Chat Consumer)
+    |   |-- activity-service/             # Port 5002 (Task Activity Consumer + Audit API)
+    |   `-- analytics-service/            # Port 5003 (Redis Analytics Consumer + Sync/Overview API)
+    `-- scripts/                          # Automated infra, API, Kafka, DLQ, and socket tests
+
+
+5. KAFKA TOPICS, EVENT CONTRACT & RELIABILITY FEATURES
+--------------------------------------------------------------------------------
+Kafka Topics (3 Partitions Each):
+- task-events          : Task CRUD, status changes, and assignments
+- user-events          : User registration and login events
+- chat-events          : Direct/group messages and group membership changes
+- notification-events  : Reserved notification event stream
+- activity-events      : Reserved activity event stream
+- dead-letter-events   : Failed messages after max retry exhaustion
+
+Standard Domain Event Envelope (server/shared/events/eventBuilder.js):
+{
+  "eventId": "uuid-v4",
+  "eventType": "TASK_CREATED",
+  "entityId": "101",
+  "timestamp": "2026-12-09T05:18:19.000Z",
+  "version": 1,
+  "payload": { ... }
+}
+
+Key Kafka Concepts Implemented:
+- Idempotent Producers: idempotent: true, maxInFlightRequests: 1, LegacyPartitioner
+- Message Keys: entityId (taskId, userId, conversationId) ensures strict
+  chronological ordering within each partition
+- Independent Consumer Groups:
+  * eventflow-activity-service-group
+  * eventflow-analytics-service-group
+  * eventflow-notification-service-group
+- Retry & Dead Letter Queue (deadLetterQueue.js):
+  * Retries failed messages up to 3 times with exponential backoff
+  * Routes unrecoverable messages to dead-letter-events wrapped as DEAD_LETTER_EVENT
+
+
+6. POSTGRESQL DATABASE SCHEMA (eventflow_db)
+--------------------------------------------------------------------------------
+Migrations in server/database/migrations/:
+- 001_create_users_table.sql                -> users (id, name, email, password_hash, role)
+- 002_create_tasks_table.sql                -> tasks (id, title, description, status, priority, due_date, created_by)
+- 003_create_task_assignments_table.sql     -> task_assignments (task_id, user_id, assigned_by)
+- 004_create_task_activity_table.sql        -> task_activity (task_id, user_id, action, details JSONB + GIN index)
+- 005_create_notifications_table.sql        -> notifications (user_id, task_id, type, title, message, is_read)
+- 006_create_outbox_events_table.sql        -> outbox_events (UUID id, aggregate_type, aggregate_id, payload, status)
+- 007_create_conversations_table.sql        -> conversations (type direct|group, name, direct_key, created_by)
+- 008_create_conversation_members_table.sql -> conversation_members (conversation_id, user_id, member_role, last_read_at)
+- 009_create_messages_table.sql             -> messages (conversation_id, sender_id, content, message_type text|system)
+(Plus schema_migrations table managed automatically by migrate.js.)
+
+
+7. REDIS DATA STRUCTURES
+--------------------------------------------------------------------------------
+- eventflow:analytics:overview       (Hash) : total_users, total_tasks, status:*, priority:*
+- eventflow:analytics:timeline       (List) : Rolling buffer of latest 50 domain events
+- eventflow:user_sockets:<userId>    (Set)  : Active Socket.IO connection IDs per user
+- eventflow:online_users             (Set)  : Currently connected online user IDs
+
+
+8. MICROSERVICE REST & SOCKET.IO ENDPOINTS
+--------------------------------------------------------------------------------
+API Service (http://localhost:5000/api/v1):
+- Auth & Users:
+  * POST /auth/register
+  * POST /auth/login
+  * GET  /auth/demo-accounts           (when NODE_ENV !== production & ENABLE_DEMO_LOGIN=true)
+  * POST /auth/demo-login              (one-click dev demo login)
+  * GET  /auth/me                      (JWT required)
+  * GET  /auth/users                   (JWT required)
+- Tasks (JWT required):
+  * POST   /tasks
+  * GET    /tasks                      (filters: status, priority, search, assigned_to, page, limit)
+  * GET    /tasks/:id
+  * PUT    /tasks/:id
+  * POST   /tasks/:id/assign           (additive)
+  * PUT    /tasks/:id/assign           (replace assignee list)
+  * DELETE /tasks/:id
+- Chat & Admin Groups (JWT required):
+  * GET    /chat/conversations
+  * POST   /chat/conversations/direct
+  * POST   /chat/conversations/group           (admin only)
+  * POST   /chat/conversations/:id/members     (admin only)
+  * DELETE /chat/conversations/:id/members/:userId (admin only)
+  * GET    /chat/conversations/:id/messages
+  * POST   /chat/conversations/:id/messages
+  * PUT    /chat/conversations/:id/read
+
+Notification & Real-Time Service (http://localhost:5001):
+- HTTP:
+  * GET /health
+  * GET /api/v1/notifications/user/:userId
+  * PUT /api/v1/notifications/user/:userId/read-all
+  * PUT /api/v1/notifications/:id/read
+  * GET /api/v1/notifications/online-users
+- Socket.IO (JWT Auth Handshake):
+  * Server -> Client : notification:new, task:created, task:updated, task:deleted,
+                       chat:message, chat:group_updated, chat:typing, chat:presence
+  * Client -> Server : task:subscribe, task:unsubscribe, chat:join, chat:leave, chat:typing
+
+Activity Service (http://localhost:5002):
+- GET /health
+- GET /api/v1/activity
+- GET /api/v1/activity/task/:taskId
+
+Analytics Service (http://localhost:5003):
+- GET  /health
+- GET  /api/v1/analytics/overview
+- GET  /api/v1/analytics/timeline
+- POST /api/v1/analytics/sync          (reconcile Redis counters from PostgreSQL)
+
+
+9. QUICK START & VERIFICATION COMMANDS
+--------------------------------------------------------------------------------
+Prerequisites:
+- PostgreSQL 16 running on 127.0.0.1:5432 (database: eventflow_db)
+- Redis running on 127.0.0.1:6379
+- Docker Engine running
+
+1) Start Kafka & Kafka UI:
+   cd /var/www/html/EventFlow/infrastructure/docker
+   docker compose up -d
+   (Kafka UI available at http://localhost:8085)
+
+2) Initialize Database, Topics & Seed Demo Accounts:
+   cd /var/www/html/EventFlow/server
+   npm run db:migrate
+   npm run kafka:init
+   npm run db:seed
+
+   Demo Accounts Configured via server/.env (ENABLE_DEMO_LOGIN=true):
+   - Admin     : admin@eventflow.dev
+   - Developer : developer@eventflow.dev
+
+3) Start All 4 Backend Services:
+   cd /var/www/html/EventFlow/server
+   npm run start:all        (or: npm run dev:all / node index.js)
+
+4) Start Angular Frontend:
+   cd /var/www/html/EventFlow/client
+   npx ng serve
+   (Open http://localhost:4200)
+
+5) Automated Verification & Test Scripts:
+   Backend (inside /var/www/html/EventFlow/server):
+   - npm run verify:all             # Checks PostgreSQL, Redis, Kafka, Kafka UI
+   - npm run verify:infra           # Checks PostgreSQL pool/tx + Redis
+   - npm run kafka:test             # Pub/Sub round-trip verification
+   - npm run test:auth              # Registration, login, JWT, demo login
+   - npm run test:tasks             # Task CRUD, filters, assign, validation
+   - npm run test:chat              # DMs, Admin groups, RBAC 403 isolation
+   - npm run test:chat-realtime     # Two-socket real-time chat + typing via Kafka
+   - npm run test:consumer-groups   # Partition distribution & fan-out
+   - npm run test:dlq               # Exponential backoff retries & DLQ routing
+   - npm run test:multi-consumers   # Activity + Analytics + Notification pipeline
+   - npm run test:realtime          # Socket.IO JWT handshake + task notifications
+
+   Frontend (inside /var/www/html/EventFlow/client):
+   - npx ng build                   # Production bundle build
+   - npx ng test --watch=false      # Vitest unit tests (App, Login, Messages)
+
+
+10. CURRENT PROGRESS & REMAINING ROADMAP
+--------------------------------------------------------------------------------
+Completed:
+- Phase 1 : Architecture, Workspaces, PostgreSQL, Redis, Docker Kafka & Verification
+- Phase 2 : Database Migrations (001-009), Auth/RBAC, Task CRUD & Chat APIs
+- Phase 3 & 4 : Kafka Producer/Consumer Engine, Consumer Groups, DLQ & Microservices
+- Phase 5 : Real-Time Socket.IO Server, Redis Presence, Live Tasks & Chat Streaming
+- Phase 7 : Angular 22 + Bootstrap 5 Frontend (Dashboard, Tasks, Messages, Activity,
+            Notifications, Profile, Demo Login)
+
+Remaining Phases on Roadmap:
+- Phase 6 : Reliability & Optimization
+            (Transactional Outbox poller using outbox_events table, idempotent
+            consumer deduplication store, structured logging/monitoring, query tuning)
+- Phase 8 : Docker & Production Deployment
+            (Service & Client Dockerfiles, full-stack Docker Compose, prod configs,
+            and final README.md)
+
+================================================================================
+

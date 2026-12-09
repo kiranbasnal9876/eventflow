@@ -1,0 +1,14 @@
+{
+  "name": "@eventflow/shared",
+  "version": "1.0.0",
+  "description": "Shared event schemas, contracts, and utilities for EventFlow",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {},
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "kafkajs": "^2.2.4",
+    "pg": "^8.13.1",
+    "redis": "^4.7.0"
+  }
+}
